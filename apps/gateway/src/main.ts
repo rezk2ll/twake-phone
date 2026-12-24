@@ -2,6 +2,7 @@ import { RabbitMQClient } from '@linagora/rabbitmq-client'
 import { handleSignals } from '@linagora/twake-node-server'
 import { createLogger } from '@linagora/twake-node-telemetry'
 import { LiveKitConferenceBridge, MeetApi } from '@twake/conference-livekit'
+import { checkOrgAdminRoles } from './admin.js'
 import { buildApp } from './app.js'
 import { MemberAccounts, consumeMemberEvents } from './member-events.js'
 import { createMetrics, metricsPortFromEnv, serveMetrics } from './metrics.js'
@@ -97,6 +98,7 @@ if (seed && !(await store.listTrunks(tenant)).length) {
 if (seed && env.TRUNK_PASSWORD) log.warn('TRUNK_PASSWORD: the trunk is in the database now (its password encrypted); remove TRUNK_PASSWORD from the environment (.env)')
 
 const registry = new ProviderRegistry(await store.listProviders(), [storedOpensipsFactory({ store, logger: log, ...(key ? { key } : {}) })])
+checkOrgAdminRoles(env, registry)
 
 // LiveKit SIP sees OpenSIPS only: it takes calls from MEET_INBOUND_ADDRESSES (OpenSIPS's address, comma-separated:
 // required, LiveKit refuses an inbound trunk without), places its dial-out calls to MEET_OUTBOUND_ADDRESS (OpenSIPS's
