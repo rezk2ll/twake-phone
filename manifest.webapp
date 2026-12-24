@@ -5,7 +5,7 @@
   "version": "0.1.0",
   "type": "webapp",
   "licence": "AGPL-3.0",
-  "icon": "assets/icon.png",
+  "icon": "assets/icon.svg",
   "categories": [
     "cozy"
   ],
@@ -76,13 +76,6 @@
       "selector": "name",
       "values": [
         "Home"
-      ]
-    },
-    "contacts": {
-      "description": "Required to name the numbers of the calls with the person's contacts",
-      "type": "io.cozy.contacts",
-      "verbs": [
-        "GET"
       ]
     }
   }
