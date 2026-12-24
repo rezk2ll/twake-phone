@@ -165,3 +165,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Quentin Valmori, 2026-12-24, for the check of the role and for the start refused without `OPENSIPS_DB_URL` with two roles. The members of a role, the saved providers, and `OPENSIPS_DB_URL` required with one role too: default choice made while implementing, not yet confirmed by Khaled Ferjani.
 - Why: row level security does not hold such a role, and nothing else says so. The role of `DATABASE_URL` has no right on the SIP server's tables: the old default would fail when the Gateway writes there, not when it starts.
 - Scope: `apps/gateway` (`main.ts`, `providers.ts`, `store/pg.ts`), `docker/pilot`. An install with `OPENSIPS_WS_URL` alone sets `OPENSIPS_DB_URL` before its update. With one role, a provider saved with `env:DATABASE_URL` still works. The role is read at the start only: a right given later is seen at the next start.
+
+## 2026-12-24, [Product] An organisation changes its trunks 20 times a minute at most
+
+- Decision: `PUT` and `DELETE` of `/admin/trunks/:id`, and `DELETE` of its `/operator/fallback`, are counted per organisation, 20 a minute, and those of `/admin/dids/:id` apart, 60 a minute. Past it, 429 `TRUNK_RATE`. Refused changes count, whoever asks: an administrator or the platform's service.
+- Decided by: default choice made while implementing trunks per organisation. Not yet confirmed.
+- Why: each change is written to the SIP server that every organisation shares, which reads its trunks again.
+- Scope: `apps/gateway` (`app.ts`), and the words of the admin panel. A script that enters many ranges of direct numbers has to wait when it gets a 429.
