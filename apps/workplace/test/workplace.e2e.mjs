@@ -139,7 +139,8 @@ const web = await serveApp({
 })
 
 const browser = await chromium.launch({ ...(process.env.PLAYWRIGHT_CHROMIUM ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM } : {}) })
-const context = await browser.newContext({ locale: 'fr-FR' })
+// An English browser on a French instance: what is in French below is so because the instance is.
+const context = await browser.newContext({ locale: 'en-US' })
 await context.route(/fonts\.g(static|oogleapis)\.com/, route => route.fulfill({ status: 200, contentType: 'text/css', body: '' }))
 const workplace = await context.newPage()
 workplace.on('pageerror', err => console.log('page error:', err.message))
@@ -170,14 +171,16 @@ try {
     await popup.getByRole('button', { name: 'Sign-in' }).click()
     await popup.getByRole('button', { name: 'Continue' }).click()
     await popup.waitForEvent('close')
-    await phoneFrame().getByTestId('who').getByText('Alice Martin').waitFor()
+    await phoneFrame().getByRole('link', { name: 'Réglages' }).click()
+    await phoneFrame().getByText('Alice Martin').waitFor()
+    await phoneFrame().getByRole('button', { name: 'Se déconnecter' }).waitFor()
   })
   await step('a Workplace link to a number opens the dialer of the frame on it (ADR 0031: filled, not dialled); the new frame signs in without a click', async () => {
     // Opened as a link opens it: a new page load (a change of the hash alone would not reload the app).
     await workplace.goto('about:blank')
     await workplace.goto(`${stackOrigin}/#/bridge/?dial=${encodeURIComponent('06 12 34 56 02')}`)
     await workplace.waitForFunction(origin => document.getElementById('embeddedApp')?.src.startsWith(`${origin}/?dial=`), webOrigin)
-    await phoneFrame().getByTestId('who').getByText('Alice Martin').waitFor()
+    await phoneFrame().getByLabel('Numéro à appeler').waitFor()
     expectEqual(await phoneFrame().getByLabel('Numéro à appeler').inputValue(), '+33612345602', 'number in the framed dialer')
   })
   const drive = await context.newPage()

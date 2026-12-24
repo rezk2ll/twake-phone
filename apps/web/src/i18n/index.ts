@@ -9,11 +9,17 @@ const STORAGE_KEY = 'twakephone.lang'
 
 export const LANGS: Lang[] = ['fr', 'en']
 
-/** Browser language, then French: the first deployments are French administrations. */
-export const detectLang = (navigatorLang = typeof navigator === 'undefined' ? 'fr' : navigator.language, stored?: string | null): Lang => {
-  if (stored === 'fr' || stored === 'en') return stored
+const isLang = (lang?: string | null): lang is Lang => LANGS.some(l => l === lang)
+
+/** The person's choice, the language of the page that frames the app, the browser's, then French: the first deployments are French administrations. */
+export const detectLang = (navigatorLang = typeof navigator === 'undefined' ? 'fr' : navigator.language, stored?: string | null, parent?: string | null): Lang => {
+  if (isLang(stored)) return stored
+  if (isLang(parent)) return parent
   return navigatorLang.toLowerCase().startsWith('en') ? 'en' : 'fr'
 }
+
+/** The page that frames the app says its language in the address of the frame (`?lang=fr`). */
+export const readParentLang = (): string | null => (typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('lang'))
 
 export const readStoredLang = (): string | null => {
   try {
