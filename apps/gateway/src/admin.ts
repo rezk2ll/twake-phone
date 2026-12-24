@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import type { FastifyRequest } from 'fastify'
 import { bearer, rolesOf, type Identity } from './auth.js'
+import type { ProviderRegistry } from './registry.js'
 
 /**
  * Who administers the platform. A role asserted by the identity provider (ADMIN_ROLE in the roles claim), or a user
@@ -60,4 +61,13 @@ export const adminPolicyFromEnv = (env: NodeJS.ProcessEnv): AdminPolicy => {
     orgAdminRoles: new Set(rolesOf(env.ORG_ADMIN_ROLES)),
     ...(platformToken ? { platformToken } : {})
   }
+}
+
+/**
+ * On a SIP server several organisations share, the first to enter a number gets its calls: the organisations do not
+ * manage their own trunks there until the platform confirms the numbers. Without a SIP server, no call depends on it.
+ */
+export const checkOrgAdminRoles = (env: NodeJS.ProcessEnv, registry: Pick<ProviderRegistry, 'tenants'>): void => {
+  if (env.MULTI_TENANT === '1' && rolesOf(env.ORG_ADMIN_ROLES).length && registry.tenants().length)
+    throw new Error('ORG_ADMIN_ROLES must be empty when MULTI_TENANT=1 and an organisation has an OpenSIPS provider: the numbers of the trunks are not confirmed by the platform')
 }
