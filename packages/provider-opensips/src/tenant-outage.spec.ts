@@ -176,6 +176,7 @@ interface World {
   db: Db
   cache: Map<string, { value: string; until: number }>
   shv: Map<string, Value>
+  logs: string[]
 }
 interface Request {
   avp: Map<string, Value[]>
@@ -192,7 +193,7 @@ interface Request {
 const newWorld = (db: Db): World => {
   const shv = new Map<string, Value>()
   for (const m of TPL.matchAll(/modparam\("cfgutils", "shvset", "(\w+)=([is]):([^"$]*)"\)/g)) shv.set(m[1]!, m[2] === 'i' ? Number(m[3]) : m[3]!)
-  return { now: 0, db, cache: new Map(), shv }
+  return { now: 0, db, cache: new Map(), shv, logs: [] }
 }
 const newRequest = (): Request => ({ avp: new Map(), var: new Map() })
 
@@ -207,7 +208,7 @@ const run = (world: World, req: Request, route: string, params: Value[] = [], so
     const ruser = /^\$\(?rU((?:\{[^}]*\})*)\)?$/.exec(pv)
     if (ruser) return { type: 'rU', name: '', index: undefined, trans: [...ruser[1]!.matchAll(/\{([^}]*)\}/g)].map(t => t[1]!) }
     if (pv === '$ru') return { type: 'ru', name: '', index: undefined, trans: [] as string[] }
-    const m = /^\$\(?(var|avp|shv|param)\(([^)]+)\)(?:\[([^\]]+)\])?((?:\{[^}]*\})*)\)?$/.exec(pv) ?? /^\$(rc)$/.exec(pv)
+    const m = /^\$\(?(var|avp|shv|param)\(([^)]+)\)(?:\[([^\]]+)\])?((?:\{[^}]*\})*)\)?$/.exec(pv) ?? /^\$(rc|Ts)$/.exec(pv)
     if (!m) throw new Error(`pseudo-variable not supported: ${pv}`)
     return { type: m[1]!, name: m[2] ?? '', index: m[3], trans: [...(m[4] ?? '').matchAll(/\{([^}]*)\}/g)].map(t => t[1]!) }
   }
@@ -225,6 +226,7 @@ const run = (world: World, req: Request, route: string, params: Value[] = [], so
     const r = pvRef(pv)
     let v: Value
     if (r.type === 'rc') v = rc
+    else if (r.type === 'Ts') v = world.now
     else if (r.type === 'rU') v = req.rU ?? null
     else if (r.type === 'var') v = req.var.get(r.name) ?? null
     else if (r.type === 'shv') v = world.shv.get(r.name) ?? null
@@ -254,8 +256,9 @@ const run = (world: World, req: Request, route: string, params: Value[] = [], so
   const call = (name: string, args: Node[]): number => {
     const str = (i: number) => format(evaluate(args[i]!))
     switch (name) {
-      case 'xlog': return 1
+      case 'xlog': world.logs.push(str(1)); return 1
       case 'is_present_hf': return req.replaces && str(0) === 'Replaces' ? 1 : -1
+      case 't_reply':
       case 'send_reply': (req.replies ??= []).push(Number(evaluate(args[0]!))); return 1
       case 'route': return run(world, req, `route[${String((args[0] as { value?: Value }).value ?? '')}]`, args.slice(1).map(evaluate))
       case 'cache_fetch': {
@@ -278,7 +281,8 @@ const run = (world: World, req: Request, route: string, params: Value[] = [], so
         if (rows === -1) return -1
         if (!rows.length) return -2
         const outs = outputs(String(evaluate(args[1]!)))
-        for (const row of name === 'sql_query_one' ? rows.slice(0, 1) : rows) outs.forEach((o, i) => write(o, row[i] ?? null))
+        // $(avp(x)[0]) is the first row's.
+        for (const row of name === 'sql_query_one' ? rows.slice(0, 1) : rows.toReversed()) outs.forEach((o, i) => write(o, row[i] ?? null))
         return 1
       }
       default: throw new Error(`function not supported by this interpreter: ${name}`)
@@ -560,6 +564,55 @@ describe('the default trunk of each organisation, as last read (ADR 0036)', () =
     expect(emergencyOf(world, 'spec-20')).toMatchObject({ code: 1, setid: 20 })
   })
 
+  const manyOrgs = (count: number): State => {
+    const state: State = { up: true, domains: {}, trunks: {} }
+    for (let i = 1; i <= count; i++) {
+      state.domains[`o${i}.example.test`] = `spec-${i}`
+      state.trunks[`spec-${i}`] = { ...trunkOfB(), setid: i }
+    }
+    return state
+  }
+
+  it('reads the numbers of as many organisations as it can before the next run, which goes on with the others', () => {
+    const answer = database(manyOrgs(12))
+    const read: string[] = []
+    const world: World = newWorld(query => {
+      if (/FROM subscriber s CROSS JOIN LATERAL/.test(query)) read.push(/tenant_id = '([^']*)'/.exec(query)![1]!)
+      if (!/FROM sip_domains sd LEFT JOIN/.test(query)) world.now += 1
+      return answer(query)
+    })
+    readDefaultTrunks(world)
+    expect(world.now).toBe(10)
+    expect(read).toEqual(['spec-1', 'spec-2', 'spec-3', 'spec-4', 'spec-5'])
+    readDefaultTrunks(world)
+    readDefaultTrunks(world)
+    expect(read).toEqual(Array.from({ length: 12 }, (_, i) => `spec-${i + 1}`))
+    readDefaultTrunks(world)
+    expect(read.slice(12)).toEqual(['spec-1', 'spec-2', 'spec-3', 'spec-4', 'spec-5'])
+  })
+
+  it('goes on after the organisations whose reads failed', () => {
+    const state = manyOrgs(5)
+    for (const i of [1, 2]) state.trunks[`spec-${i}`]!.direct = -1
+    const answer = database(state)
+    const world = newWorld(query => (/FROM emergency_sites/.test(query) && /'spec-[12]'/.test(query) ? -1 : answer(query)))
+    readDefaultTrunks(world)
+    expect(emergencyOf(world, 'spec-5').presented).toBe('+33200000000')
+    readDefaultTrunks(world)
+    expect(emergencyOf(world, 'spec-5').presented).toBe('+33200000101')
+  })
+
+  it('says when there are more organisations than it reads', () => {
+    const state = manyOrgs(5000)
+    for (const trunk of Object.keys(state.trunks)) delete state.trunks[trunk]
+    const world = newWorld(database(state))
+    readDefaultTrunks(world)
+    expect(world.logs).toEqual([])
+    state.domains['one-more.example.test'] = 'spec-more'
+    readDefaultTrunks(world)
+    expect(world.logs).toEqual([expect.stringContaining('more than 5000 organisations')])
+  })
+
   it('has the trunk of every organisation before it reads the numbers of the first', () => {
     const state = twoOrgs()
     state.trunks['spec-B'] = trunkOfB()
@@ -617,10 +670,23 @@ describe('the organisation of a call from an operator is the one that owns the n
     expect(incoming(['spec-A'], '+33200000101')).toMatchObject({ replies: [404], tenant: null })
   })
 
-  it('reads the number of the To when that of the Request-URI is no direct number, or not one of this operator', () => {
+  it('reads the number of the To when that of the Request-URI is no direct number', () => {
     expect(incoming(['spec-B'], '', '+33200000101').tenant).toBe('spec-B')
     expect(incoming(['spec-B'], '+33300000000', '+33200000101').tenant).toBe('spec-B')
-    expect(incoming(['spec-B'], '+33100000101', '+33200000101').tenant).toBe('spec-B')
+  })
+
+  it('refuses a call whose first number is of an organisation that does not declare the address, whoever has the other', () => {
+    expect(incoming(['spec-B'], '+33100000101', '+33200000101')).toMatchObject({ replies: [404], tenant: null })
+    // The To's is the first when the Request-URI is the user a trunk registers.
+    expect(incoming(['spec-B'], '+33200000101', '+33100000101', undefined, '0033200000101')).toMatchObject({ replies: [404], tenant: null })
+  })
+
+  it('answers 503, never 404, when the organisation that has the number could not be read', () => {
+    const { world, state } = operator()
+    incoming([], '+33100000101', '', world)
+    state.up = false
+    world.now = 5
+    expect(incoming(['spec-A'], '+33100000101', '', world)).toMatchObject({ replies: [503], tenant: null })
   })
 
   it('reads the To first when the Request-URI is the user a trunk registers, even one that reads as the number of another organisation', () => {
@@ -659,6 +725,30 @@ describe('the organisation of a call from an operator is the one that owns the n
     const { world, state } = operator()
     state.up = false
     expect(incoming(['spec-A'], '+33100000101', '', world)).toMatchObject({ replies: [503], tenant: null })
+  })
+
+  it('answers 503 when the first number could not be read, whoever has the other', () => {
+    const { world, state } = operator()
+    incoming(['spec-B'], '+33200000101', '', world)
+    state.up = false
+    world.now = 5
+    expect(incoming(['spec-A', 'spec-B'], '+33100000101', '+33200000101', world)).toMatchObject({ replies: [503], tenant: null })
+  })
+
+  it('answers 503 when the target of the number could not be read, 404 when there is none', () => {
+    const loaded = routeBody('route[trunk_in_loaded]')
+    const judged = loaded.slice(loaded.indexOf('if ($var(did_rc) < 0 && $var(did_rc) != -2)'),loaded.indexOf('$dlg_val(codecs) ='))
+    const answers = (rc: number, target: Value = null) => {
+      const req = newRequest()
+      req.var.set('did_rc', rc)
+      if (target !== null) req.avp.set('did_target', [target])
+      run(operator().world, req, 'route[trunk_in_loaded]', [], judged)
+      return req.replies ?? []
+    }
+    expect(answers(1, '101')).toEqual([])
+    expect(answers(-2)).toEqual([404])
+    expect(answers(1, '1 01')).toEqual([404])
+    expect(answers(-1)).toEqual([503])
   })
 
   it('forgets who had a number once the database says nobody has it', () => {
