@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { adminPolicyFromEnv, isAdmin } from './admin.js'
+import { adminPolicyFromEnv, checkOrgAdminRoles, isAdmin } from './admin.js'
 import { buildApp } from './app.js'
+import { storedOpensipsFactory } from './providers.js'
 import { ProviderRegistry } from './registry.js'
 import { API_CSP, DOCS_CSP, securityHeadersFor } from './security.js'
 import { MemoryStore } from './store/memory.js'
@@ -33,6 +34,18 @@ describe('admin policy', () => {
     expect(adminPolicyFromEnv({ ORG_ADMIN_ROLES: 'owner,admin' }).orgAdminRoles).toEqual(new Set(['owner', 'admin']))
     expect(adminPolicyFromEnv({ PLATFORM_TOKEN: `${'x'.repeat(32)}\n` }).platformToken).toBe('x'.repeat(32))
     expect(() => adminPolicyFromEnv({ PLATFORM_TOKEN: 'short' })).toThrow(/PLATFORM_TOKEN/)
+  })
+  it('refuses ORG_ADMIN_ROLES where several organisations share a SIP server, and nowhere else', () => {
+    const opensips = storedOpensipsFactory({ store: new MemoryStore() })
+    const record = (type: string) => ({ tenantId: 'acme', type, config: {} })
+    const start = (env: NodeJS.ProcessEnv, ...records: { tenantId: string; type: string; config: unknown }[]) => () => checkOrgAdminRoles(env, new ProviderRegistry(records, [opensips]))
+    const shared = { MULTI_TENANT: '1', ORG_ADMIN_ROLES: 'owner,admin' }
+    expect(start(shared, record('opensips'))).toThrow(/ORG_ADMIN_ROLES/)
+    expect(start(shared)).not.toThrow()
+    expect(start(shared, record('asterisk'))).not.toThrow()
+    expect(start({ ...shared, ORG_ADMIN_ROLES: ' ,' }, record('opensips'))).not.toThrow()
+    expect(start({ MULTI_TENANT: '1' }, record('opensips'))).not.toThrow()
+    expect(start({ ORG_ADMIN_ROLES: 'owner' }, record('opensips'))).not.toThrow()
   })
 })
 
