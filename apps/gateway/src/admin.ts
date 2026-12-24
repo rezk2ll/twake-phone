@@ -66,8 +66,9 @@ export const adminPolicyFromEnv = (env: NodeJS.ProcessEnv): AdminPolicy => {
 /**
  * On a SIP server several organisations share, the first to enter a number gets its calls: the organisations do not
  * manage their own trunks there until the platform confirms the numbers. Without a SIP server, no call depends on it.
+ * AUTH_MODE=oidc takes the organisation of the session without MULTI_TENANT: two of them on the server are enough.
  */
 export const checkOrgAdminRoles = (env: NodeJS.ProcessEnv, registry: Pick<ProviderRegistry, 'tenants'>): void => {
-  if (env.MULTI_TENANT === '1' && rolesOf(env.ORG_ADMIN_ROLES).length && registry.tenants().length)
-    throw new Error('ORG_ADMIN_ROLES must be empty when MULTI_TENANT=1 and an organisation has an OpenSIPS provider: the numbers of the trunks are not confirmed by the platform')
+  if (rolesOf(env.ORG_ADMIN_ROLES).length && registry.tenants().length >= (env.MULTI_TENANT === '1' ? 1 : 2))
+    throw new Error('ORG_ADMIN_ROLES must be empty when several organisations share an OpenSIPS server (MULTI_TENANT=1 with a provider, or two providers): the numbers of the trunks are not confirmed by the platform')
 }

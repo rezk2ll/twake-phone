@@ -46,6 +46,7 @@ describe('admin policy', () => {
     expect(start({ ...shared, ORG_ADMIN_ROLES: ' ,' }, record('opensips'))).not.toThrow()
     expect(start({ MULTI_TENANT: '1' }, record('opensips'))).not.toThrow()
     expect(start({ ORG_ADMIN_ROLES: 'owner' }, record('opensips'))).not.toThrow()
+    expect(start({ ORG_ADMIN_ROLES: 'owner' }, record('opensips'), { ...record('opensips'), tenantId: 'beta' })).toThrow(/ORG_ADMIN_ROLES/)
   })
 })
 
